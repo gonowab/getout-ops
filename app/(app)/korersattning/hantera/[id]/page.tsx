@@ -25,7 +25,10 @@ export default async function MileageDetailsPage({ params }: { params: Promise<{
   return (
     <>
       <PageHeader title="Resa" description={`${claim.driver} · ${shortDate(claim.travel_date)}`}
-        actions={<ButtonLink href="/korersattning/hantera">Tillbaka till översikten</ButtonLink>} />
+        actions={<>
+          <ButtonLink href="/korersattning/hantera">Tillbaka till översikten</ButtonLink>
+          {claim.status !== "paid" && <ButtonLink href={`/korersattning/hantera/${id}/redigera`}>Redigera resa</ButtonLink>}
+        </>} />
       <div className="grid max-w-4xl items-start gap-4 lg:grid-cols-2">
         <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
           <dl className="space-y-2 text-sm">

@@ -2,9 +2,9 @@
 
 import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, ButtonLink, Field, Input, Select, Textarea } from "@/components/ui";
-import { estimateMileage, submitMileage } from "@/lib/actions/mileage";
+import { editMileage, estimateMileage, submitMileage } from "@/lib/actions/mileage";
 import { expensePeople, formatExpenseAmount } from "@/lib/expenses";
-import { mileageAmounts, mileagePerson, mileageRateOrePerKm, mileageTripKinds, parseFuelAmount, parseMileageDistance, validMileageDate, type MileageAddress } from "@/lib/mileage";
+import { mileageAmounts, mileagePerson, mileageRateOrePerKm, mileageTripKinds, parseFuelAmount, parseMileageDistance, validMileageDate, type MileageAddress, type MileagePerson, type MileageTripKind } from "@/lib/mileage";
 import { MileageAddressBook } from "./address-book";
 import { MileagePayouts } from "../payouts";
 
@@ -12,33 +12,41 @@ const steps = ["Vem körde och när?", "Vart körde ni?", "Betalades bensin för
 const inputClass = "max-md:h-11 max-md:text-base";
 const officeAddress = "Ladugårdsvägen 1, 234 35 Lomma";
 
-export function MileageWizard({ today, routeEnabled, initialAddresses }: { today: string; routeEnabled: boolean; initialAddresses: MileageAddress[] }) {
+type SavedTrip = {
+  id: string; version: string; driver: string; travel_date: string; origin: string; destination: string;
+  distance_tenths: number; purpose: string; trip_kind: MileageTripKind | null; fuel_ore: number;
+  fuel_payer: string | null; recipients: MileagePerson[];
+};
+
+export function MileageWizard({ today, routeEnabled, initialAddresses, trip }: {
+  today: string; routeEnabled: boolean; initialAddresses: MileageAddress[]; trip?: SavedTrip;
+}) {
   const [step, setStep] = useState(0);
-  const [driver, setDriver] = useState("");
-  const [date, setDate] = useState(today);
-  const [origin, setOrigin] = useState("");
+  const [driver, setDriver] = useState(trip?.driver ?? "");
+  const [date, setDate] = useState(trip?.travel_date ?? today);
+  const [origin, setOrigin] = useState(trip?.origin ?? "");
   const [addresses, setAddresses] = useState(initialAddresses);
-  const [destination, setDestination] = useState("");
-  const [roundTrip, setRoundTrip] = useState(false);
-  const [autoEstimate, setAutoEstimate] = useState(true);
-  const [distance, setDistance] = useState("");
-  const [purpose, setPurpose] = useState("");
-  const [fuel, setFuel] = useState("");
-  const [fuelPayer, setFuelPayer] = useState("");
+  const [destination, setDestination] = useState(trip?.destination ?? "");
+  const [roundTrip, setRoundTrip] = useState(trip?.trip_kind === "return");
+  const [autoEstimate, setAutoEstimate] = useState(!trip);
+  const [distance, setDistance] = useState(trip ? String(trip.distance_tenths / 10).replace(".", ",") : "");
+  const [purpose, setPurpose] = useState(trip?.purpose ?? "");
+  const [fuel, setFuel] = useState(trip?.fuel_ore ? (trip.fuel_ore / 100).toFixed(2).replace(".", ",") : "");
+  const [fuelPayer, setFuelPayer] = useState(trip?.fuel_payer ?? "");
   const [error, setError] = useState("");
   const [routeMessage, setRouteMessage] = useState("");
   const [estimated, setEstimated] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
-  const id = useRef<string | null>(null);
+  const id = useRef<string | null>(trip?.id ?? null);
   const heading = useRef<HTMLHeadingElement>(null);
   const manualDistance = useRef(false);
   const tenths = parseMileageDistance(distance);
   const fuelOre = parseFuelAmount(fuel);
   const payer = fuelOre ? mileagePerson(fuelPayer) : undefined;
   const amounts = tenths && fuelOre !== null
-    ? mileageAmounts(tenths, fuelOre, payer ?? null, expensePeople) : null;
+    ? mileageAmounts(tenths, fuelOre, payer ?? null, trip?.recipients ?? expensePeople) : null;
 
   useEffect(() => {
     if (step > 0 || done) heading.current?.focus();
@@ -114,11 +122,12 @@ export function MileageWizard({ today, routeEnabled, initialAddresses }: { today
     form.set("tripKind", roundTrip ? "return" : "one-way");
     setSaving(true);
     try {
-      const message = await submitMileage(form);
+      if (trip) form.set("version", trip.version);
+      const message = await (trip ? editMileage(form) : submitMileage(form));
       if (message) setError(message);
       else setDone(true);
     } catch {
-      setError("Resan kunde inte skickas. Försök igen.");
+      setError("Resan kunde inte sparas. Försök igen.");
     } finally {
       setSaving(false);
     }
@@ -126,9 +135,9 @@ export function MileageWizard({ today, routeEnabled, initialAddresses }: { today
 
   if (done) return (
     <section className="max-w-lg rounded-xl border border-line bg-surface p-5">
-      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Resan är inskickad</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{trip ? "Ändringarna är sparade" : "Resan är inskickad"}</h2>
       <p className="mb-4 mt-2 text-muted">Den finns nu under Att ersätta.</p>
-      <ButtonLink href="/korersattning">Tillbaka till Körersättning</ButtonLink>
+      <ButtonLink href={trip ? `/korersattning/hantera/${trip.id}` : "/korersattning"}>{trip ? "Visa resan" : "Tillbaka till Körersättning"}</ButtonLink>
     </section>
   );
 
@@ -139,12 +148,14 @@ export function MileageWizard({ today, routeEnabled, initialAddresses }: { today
       <h2 ref={heading} tabIndex={-1} className="mb-5 mt-4 text-xl font-semibold">{steps[step]}</h2>
       <div className="space-y-4">
         {step === 0 && <>
-          <Field label="Förare" htmlFor="mileage-driver">
-            <Select id="mileage-driver" className={inputClass} value={driver} onChange={(event) => setDriver(event.target.value)}>
-              <option value="">Välj förare</option>
-              {expensePeople.map((person) => <option key={person}>{person}</option>)}
-            </Select>
-          </Field>
+          <div role="group" aria-label="Förare" className="grid grid-cols-2 gap-2">
+            {expensePeople.map((name) => (
+              <Button key={name} type="button" variant={driver === name ? "primary" : "secondary"} aria-pressed={driver === name}
+                className="h-12 justify-start px-4 max-md:text-base" onClick={() => { setDriver(name); setError(""); }}>
+                {name}
+              </Button>
+            ))}
+          </div>
           <Field label="Resedatum" htmlFor="mileage-date">
             <Input id="mileage-date" type="date" max={today} value={date} className={inputClass} onChange={(event) => setDate(event.target.value)} />
           </Field>
@@ -232,7 +243,7 @@ export function MileageWizard({ today, routeEnabled, initialAddresses }: { today
       <div className="mt-6 flex justify-end gap-2">
         {step > 0 && <Button className="max-md:h-11" disabled={saving || estimating} onClick={() => { setStep(step - 1); setError(""); }}>Tillbaka</Button>}
         <Button type="submit" variant="primary" className="max-md:h-11 max-md:flex-1" disabled={saving || estimating}>
-          {saving ? "Skickar…" : step === steps.length - 1 ? "Skicka in resa" : "Nästa"}
+          {saving ? "Skickar…" : step === steps.length - 1 ? (trip ? "Spara ändringar" : "Skicka in resa") : "Nästa"}
         </Button>
       </div>
     </form>

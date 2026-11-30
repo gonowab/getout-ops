@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { requireExpenseManager } from "@/lib/expense-access";
 import { expenseIdPattern, expensePeople, expenseStatuses } from "@/lib/expenses";
-import { mileageAmounts, mileagePerson, mileageTripKinds, parseFuelAmount, parseMileageDistance, validMileageDate, type MileageAddress } from "@/lib/mileage";
+import { mileageAmounts, mileagePerson, mileageTripKinds, parseFuelAmount, parseMileageDistance, validMileageDate, type MileageAddress, type MileagePerson } from "@/lib/mileage";
 import { sql } from "@/lib/db";
 import { todayISO } from "@/lib/format";
 
@@ -48,6 +48,17 @@ export async function estimateMileage(origin: string, destination: string, round
 
 export async function submitMileage(form: FormData) {
   const user = await requireUser();
+  return saveMileage(form, user.id);
+}
+
+export async function editMileage(form: FormData) {
+  const user = await requireExpenseManager();
+  const version = form.get("version");
+  if (typeof version !== "string" || !/^\d+$/.test(version)) return "Öppna resan igen och försök på nytt.";
+  return saveMileage(form, user.id, version);
+}
+
+async function saveMileage(form: FormData, userId: string, version?: string) {
   const field = (name: string) => String(form.get(name) ?? "").trim();
   const id = field("id");
   const driver = mileagePerson(field("driver"));
@@ -70,13 +81,33 @@ export async function submitMileage(form: FormData) {
   if (!purpose || purpose.length > 160) return "Ange ett syfte på högst 160 tecken.";
   if (fuelOre === null || (fuelOre > 0 && !fuelPayer)) return "Ange bensinkostnad och vem som betalade.";
 
-  const amounts = mileageAmounts(distance, fuelOre, fuelPayer ?? null, recipients);
   try {
+    if (version) {
+      const saved = await sql.begin(async (tx) => {
+        const [current] = await tx<{ recipients: MileagePerson[] }[]>`
+          select recipients from public.mileage_claims
+          where id = ${id} and xmin::text = ${version} and status <> 'paid' for update`;
+        if (!current) return false;
+        const amounts = mileageAmounts(distance, fuelOre, fuelPayer ?? null, current.recipients);
+        await tx`update public.mileage_claims
+          set driver = ${driver}, travel_date = ${date}, origin = ${origin}, destination = ${destination},
+            distance_tenths = ${distance}, trip_kind = ${tripKind || null}, purpose = ${purpose},
+            fuel_ore = ${fuelOre}, fuel_payer = ${fuelPayer}, amounts = ${JSON.stringify(amounts)}::jsonb
+          where id = ${id}`;
+        return true;
+      });
+      if (!saved) return "Resan har ändrats eller kan inte längre redigeras. Öppna resan igen.";
+      revalidatePath(`/korersattning/hantera/${id}`);
+      revalidatePath(`/korersattning/hantera/${id}/redigera`);
+      revalidatePath("/korersattning/hantera");
+      return null;
+    }
+    const amounts = mileageAmounts(distance, fuelOre, fuelPayer ?? null, recipients);
     const [saved] = await sql<{ id: string }[]>`
       insert into public.mileage_claims
         (id, driver, travel_date, origin, destination, distance_tenths, trip_kind, purpose, fuel_ore, fuel_payer, recipients, amounts, submitted_by)
       values (${id}, ${driver}, ${date}, ${origin}, ${destination}, ${distance}, ${tripKind || null}, ${purpose}, ${fuelOre}, ${fuelPayer},
-        ${recipients}, ${JSON.stringify(amounts)}::jsonb, ${user.id})
+        ${recipients}, ${JSON.stringify(amounts)}::jsonb, ${userId})
       on conflict (id) do update set id = excluded.id
       where mileage_claims.submitted_by = excluded.submitted_by
       returning id`;
