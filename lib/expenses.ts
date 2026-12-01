@@ -1,6 +1,7 @@
 export const expensePeople = ["Noah", "Ludvig", "Oskar", "Filip"] as const;
 export const mileageStatuses = {
   pending: "Att ersätta",
+  due: "Ska betalas ut",
   paid: "Utbetald",
   rejected: "Avslagen",
 } as const;
