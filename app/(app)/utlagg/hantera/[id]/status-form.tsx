@@ -3,13 +3,13 @@
 import { useActionState, useState } from "react";
 import { Button, Field, Select } from "@/components/ui";
 import { updateExpenseStatus } from "@/lib/actions/expenses";
-import { expenseStatuses, mileageStatuses, type ExpenseStatus } from "@/lib/expenses";
+import { expenseStatuses, mileageStatuses, type ExpenseStatus, type MileageStatus } from "@/lib/expenses";
 
 export function ExpenseStatusForm({
   id, status, saveStatusAction = updateExpenseStatus, statuses = expenseStatuses,
 }: {
   id: string;
-  status: ExpenseStatus;
+  status: ExpenseStatus | MileageStatus;
   statuses?: typeof expenseStatuses | typeof mileageStatuses;
   saveStatusAction?: (id: string, previous: string, error: string | null, form: FormData) => Promise<string | null>;
 }) {
