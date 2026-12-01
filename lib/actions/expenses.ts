@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { saveBulkRecordStatus } from "@/lib/bulk-record-status";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { requireExpenseManager } from "@/lib/expense-access";
@@ -69,4 +70,8 @@ export async function updateExpenseStatus(id: string, previous: string, _: strin
   revalidatePath("/utlagg/hantera");
   revalidatePath(`/utlagg/hantera/${id}`);
   return null;
+}
+
+export async function updateExpenseStatuses(ids: string[], status: string) {
+  return saveBulkRecordStatus("expense", ids, status);
 }

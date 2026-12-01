@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { sql } from "@/lib/db";
 import { requireExpenseManager } from "@/lib/expense-access";
-import { formatExpenseAmount, type ExpenseStatus } from "@/lib/expenses";
+import { formatExpenseAmount, type MileageStatus } from "@/lib/expenses";
 import { shortDate } from "@/lib/format";
 import { MileageExportSelection } from "./export-selection";
 
@@ -16,7 +16,7 @@ export default async function MileageManagementPage() {
   await requireExpenseManager();
   const claims = await sql<{
     id: string; driver: string; origin: string; destination: string; travel_date: string;
-    distance_tenths: number; total_ore: number; status: ExpenseStatus;
+    distance_tenths: number; total_ore: number; status: MileageStatus;
   }[]>`
     select id, driver, origin, destination, travel_date, distance_tenths, status,
       (amounts->>'totalOre')::int as total_ore

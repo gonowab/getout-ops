@@ -1,10 +1,18 @@
 export const expensePeople = ["Noah", "Ludvig", "Oskar", "Filip"] as const;
-export const expenseStatuses = {
+export const mileageStatuses = {
   pending: "Att ersätta",
   paid: "Utbetald",
   rejected: "Avslagen",
 } as const;
 
+export const expenseStatuses = {
+  pending: mileageStatuses.pending,
+  booked_unpaid: "Bokförd skuld – ej betald",
+  paid: mileageStatuses.paid,
+  rejected: mileageStatuses.rejected,
+} as const;
+
+export type MileageStatus = keyof typeof mileageStatuses;
 export type ExpenseStatus = keyof typeof expenseStatuses;
 export const imageReceiptMaxBytes = 900_000;
 export const pdfReceiptMaxBytes = 4_000_000;

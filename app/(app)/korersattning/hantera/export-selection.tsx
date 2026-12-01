@@ -2,6 +2,9 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui";
+import { BulkRecordStatus } from "@/components/bulk-record-status";
+import { updateMileageStatuses } from "@/lib/actions/mileage";
+import { mileageStatuses } from "@/lib/expenses";
 
 export function MileageExportSelection({ children }: { children: ReactNode }) {
   const [count, setCount] = useState(0);
@@ -38,7 +41,7 @@ export function MileageExportSelection({ children }: { children: ReactNode }) {
   }
 
   return (
-    <form onSubmit={download} onChange={(event) => setCount(new FormData(event.currentTarget).getAll("resor").length)}>
+    <form onSubmit={download} onReset={() => setCount(0)} onChange={(event) => setCount(new FormData(event.currentTarget).getAll("resor").length)}>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" disabled={busy || count === 0} className="max-md:min-h-11">
           {busy ? "Genererar…" : "Ladda ner PDF-underlag"}
@@ -46,6 +49,7 @@ export function MileageExportSelection({ children }: { children: ReactNode }) {
         <span className="text-sm text-muted" aria-live="polite">{count ? `${count} valda resor` : "Markera resorna som ska ingå."}</span>
         {error && <p role="alert" className="w-full text-sm text-danger">{error}</p>}
       </div>
+      <BulkRecordStatus name="resor" statuses={mileageStatuses} save={updateMileageStatuses} />
       {children}
     </form>
   );
