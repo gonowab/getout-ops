@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ButtonLink, PageHeader } from "@/components/ui";
+import { ButtonLink, PageHeader, cn } from "@/components/ui";
 import { sql } from "@/lib/db";
 import { requireExpenseManager } from "@/lib/expense-access";
 import { formatExpenseAmount, type MileageStatus } from "@/lib/expenses";
@@ -9,10 +9,10 @@ import { MileagePayoutSummary } from "./payout-summary";
 import { MileageExportSelection } from "./export-selection";
 
 const groups = [
-  ["pending", "Att ersätta"],
-  ["due", "Ska betalas ut"],
-  ["paid", "Utbetalda"],
-  ["rejected", "Avslagna"],
+  ["pending", "Att ersätta", "bg-warn-soft text-warn"],
+  ["due", "Ska betalas ut", "bg-brand-soft text-brand-strong"],
+  ["paid", "Utbetalda", "bg-brand-soft text-brand-strong"],
+  ["rejected", "Avslagna", "bg-danger-soft text-danger"],
 ] as const;
 
 export default async function MileageManagementPage() {
@@ -29,12 +29,12 @@ export default async function MileageManagementPage() {
       <PageHeader title="Hantera körersättning" actions={<ButtonLink href="/korersattning">Tillbaka</ButtonLink>} />
       <MileageExportSelection>
         <div className="space-y-5">
-          {groups.map(([status, label]) => {
+          {groups.map(([status, label, tone]) => {
             const rows = claims.filter((claim) => claim.status === status);
             return (
               <section key={status} aria-labelledby={`mileage-${status}`} className="overflow-hidden rounded-lg border border-line bg-surface">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 bg-canvas px-4 py-3">
-                  <h2 id={`mileage-${status}`} className="font-semibold">{label} <span className="font-normal text-muted">· {rows.length}</span></h2>
+                <div className={cn("flex flex-wrap items-baseline justify-between gap-2 px-4 py-3", tone)}>
+                  <h2 id={`mileage-${status}`} className="font-semibold">{label} <span className="font-normal">· {rows.length}</span></h2>
                   {status !== "due" && <strong>{formatExpenseAmount(rows.reduce((sum, claim) => sum + claim.amounts.totalOre, 0))}</strong>}
                 </div>
                 {status === "due" && <MileagePayoutSummary amounts={rows.map((claim) => claim.amounts)} />}
