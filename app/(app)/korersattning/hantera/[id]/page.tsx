@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { updateMileageStatus } from "@/lib/actions/mileage";
 import { requireExpenseManager } from "@/lib/expense-access";
-import { expenseIdPattern, formatExpenseAmount, type ExpenseStatus } from "@/lib/expenses";
+import { expenseIdPattern, formatExpenseAmount, mileageStatuses, type MileageStatus } from "@/lib/expenses";
 import { sql } from "@/lib/db";
 import { shortDate } from "@/lib/format";
 import { mileageTripKinds, type mileageAmounts, type MileageTripKind } from "@/lib/mileage";
@@ -16,7 +16,7 @@ export default async function MileageDetailsPage({ params }: { params: Promise<{
 
   const [claim] = await sql<{
     driver: string; travel_date: string; origin: string; destination: string; distance_tenths: number;
-    purpose: string; trip_kind: MileageTripKind | null; fuel_ore: number; fuel_payer: string | null; amounts: ReturnType<typeof mileageAmounts>; status: ExpenseStatus;
+    purpose: string; trip_kind: MileageTripKind | null; fuel_ore: number; fuel_payer: string | null; amounts: ReturnType<typeof mileageAmounts>; status: MileageStatus;
   }[]>`
     select driver, travel_date, origin, destination, distance_tenths, purpose, trip_kind, fuel_ore, fuel_payer, amounts, status
     from public.mileage_claims where id = ${id}`;
@@ -39,7 +39,7 @@ export default async function MileageDetailsPage({ params }: { params: Promise<{
             <div><dt className="text-muted">Körd sträcka</dt><dd>{(claim.distance_tenths / 10).toLocaleString("sv-SE")} km</dd></div>
             <div><dt className="text-muted">Betald bensin</dt><dd>{formatExpenseAmount(claim.fuel_ore)}{claim.fuel_payer && ` · ${claim.fuel_payer}`}</dd></div>
           </dl>
-          <ExpenseStatusForm key={claim.status} id={id} status={claim.status} saveStatusAction={updateMileageStatus} />
+          <ExpenseStatusForm key={claim.status} id={id} status={claim.status} saveStatusAction={updateMileageStatus} statuses={mileageStatuses} />
         </section>
         <section className="rounded-xl border border-line bg-surface p-5">
           <h2 className="mb-3 font-semibold">Fördelning</h2>

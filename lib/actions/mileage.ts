@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { saveBulkRecordStatus } from "@/lib/bulk-record-status";
 import { requireUser } from "@/lib/auth";
 import { requireExpenseManager } from "@/lib/expense-access";
-import { expenseIdPattern, expensePeople, expenseStatuses } from "@/lib/expenses";
+import { expenseIdPattern, expensePeople, mileageStatuses } from "@/lib/expenses";
 import { mileageAmounts, mileagePerson, mileageTripKinds, parseFuelAmount, parseMileageDistance, validMileageDate, type MileageAddress, type MileagePerson } from "@/lib/mileage";
 import { sql } from "@/lib/db";
 import { todayISO } from "@/lib/format";
@@ -123,7 +124,7 @@ async function saveMileage(form: FormData, userId: string, version?: string) {
 export async function updateMileageStatus(id: string, previous: string, _: string | null, form: FormData) {
   await requireExpenseManager();
   const status = form.get("status");
-  if (!expenseIdPattern.test(id) || typeof status !== "string" || !Object.hasOwn(expenseStatuses, status)) {
+  if (!expenseIdPattern.test(id) || typeof status !== "string" || !Object.hasOwn(mileageStatuses, status)) {
     return "Välj en giltig status.";
   }
   try {
@@ -161,4 +162,8 @@ export async function saveMileageAddress(rawName: string, rawAddress: string) {
     console.error("[mileage] Kunde inte spara adress", error instanceof Error ? error.message : "");
     return { error: "Adressen kunde inte sparas. Försök igen." };
   }
+}
+
+export async function updateMileageStatuses(ids: string[], status: string) {
+  return saveBulkRecordStatus("mileage", ids, status);
 }
