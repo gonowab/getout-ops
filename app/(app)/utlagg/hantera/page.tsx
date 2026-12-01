@@ -17,10 +17,10 @@ const statusGroups = [
 export default async function ManageExpensesPage() {
   await requireExpenseManager();
   const expenses = await sql<{
-    id: string; expense_number: string; person: (typeof expensePeople)[number]; reason: string; amount_ore: number;
+    id: string; person: (typeof expensePeople)[number]; reason: string; amount_ore: number;
     created_at: Date; status: ExpenseStatus;
   }[]>`
-    select id, expense_number, person, reason, amount_ore, created_at, status
+    select id, person, reason, amount_ore, created_at, status
     from public.expenses
     order by created_at desc, id desc`;
 
@@ -76,12 +76,12 @@ export default async function ManageExpensesPage() {
                   <li key={expense.id} className="flex items-stretch">
                     <label className="grid w-11 shrink-0 cursor-pointer place-items-center border-r border-line hover:bg-hover">
                       <input type="checkbox" name="utlagg" value={expense.id}
-                        aria-label={`Markera utlägg nr ${expense.expense_number}, ${expense.person}`} />
+                        aria-label={`Markera utlägg för ${expense.person}, ${expense.reason}, ${dateTime(expense.created_at)}`} />
                     </label>
                     <Link href={`/utlagg/hantera/${expense.id}`}
                       className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 hover:bg-hover">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold">Utlägg nr {expense.expense_number} · {expense.person}</p>
+                        <p className="text-sm font-semibold">{expense.person}</p>
                         <p className="break-words text-sm text-ink">{expense.reason}</p>
                         <p className="mt-1 text-xs text-muted">{dateTime(expense.created_at)}</p>
                       </div>
