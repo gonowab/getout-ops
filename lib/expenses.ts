@@ -19,6 +19,20 @@ export const imageReceiptMaxBytes = 900_000;
 export const pdfReceiptMaxBytes = 4_000_000;
 export const pdfReceiptType = "application/pdf";
 export const pdfReceiptHeader = "%PDF-";
+export const expenseReceiptMaxFiles = 10;
+
+export async function readExpenseReceipt(file: File) {
+  if (!file || file.size < 4) throw new Error("Filen är tom eller kunde inte läsas.");
+  const isPdf = file.type === pdfReceiptType || file.name.toLowerCase().endsWith(".pdf");
+  if (isPdf && file.size > pdfReceiptMaxBytes) throw new Error("PDF-filen får vara högst 4 MB.");
+  if (!isPdf && (file.type !== "image/jpeg" || file.size > imageReceiptMaxBytes)) {
+    throw new Error("Bifoga en JPG-bild eller PDF. JPG-bilder får vara högst 900 kB.");
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const validImage = file.type === "image/jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
+  if (!validImage && !(isPdf && isPdfReceipt(bytes))) throw new Error("Filen kunde inte läsas. Välj en annan JPG-bild eller PDF.");
+  return { bytes, contentType: isPdf ? pdfReceiptType : "image/jpeg" };
+}
 
 export function isPdfReceipt(bytes: Uint8Array) {
   const decoder = new TextDecoder();

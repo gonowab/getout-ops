@@ -98,7 +98,7 @@ npm run dev
 
 ## Utlägg – registrering och hantering
 
-1. Kör `supabase/migrations/0011_expenses.sql` i Supabase SQL Editor.
+1. Kör utläggsmigreringarna i nummerordning, från `0011_expenses.sql` till och med `0021_expense_receipt_compat.sql`. I en miljö där tidigare migreringar redan körts räcker det att köra `0020_expense_receipts.sql` och därefter `0021_expense_receipt_compat.sql`.
 2. GetOuts befintliga produktionsprojekt har `info@getout.nu` som utläggsansvarig. I andra miljöer, eller för att byta ansvarig, sätter ni `EXPENSE_ADMIN_EMAIL` i Vercel till den ansvarigas adress i Supabase Authentication och driftsätter om.
 
 Inloggade kollegor registrerar utlägg via **Utlägg → Nytt utlägg**. Filip öppnar **Hantera utlägg** för att se kvitton, totalsumman att ersätta och ändra status efter utbetalning. Appen registrerar status. Själva utbetalningen görs separat.
