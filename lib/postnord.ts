@@ -273,17 +273,17 @@ export async function testLabel(): Promise<BookingResult> {
 }
 
 /** PDF med etiketter för ett eller flera kolli-ID */
-export async function fetchLabels(trackingNumbers: string[]): Promise<Buffer> {
+export async function fetchLabels(trackingNumbers: string[], labelType?: "small"): Promise<Buffer> {
   if (!process.env.POSTNORD_API_KEY) throw new Error("POSTNORD_API_KEY saknas i Vercel");
   const url = new URL("/rest/shipment/v3/labels/ids/pdf", BASE);
   url.searchParams.set("apikey", process.env.POSTNORD_API_KEY);
-  url.searchParams.set("paperSize", paperSize());
+  url.searchParams.set("paperSize", labelType ? "LABEL" : paperSize());
   url.searchParams.set("multiPDF", "false");
 
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(trackingNumbers.map((id) => ({ id }))),
+    body: JSON.stringify(trackingNumbers.map((id) => (labelType ? { id, labelType } : { id }))),
     cache: "no-store",
   });
   const raw = await res.text();

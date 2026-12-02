@@ -167,14 +167,24 @@ export function ShippingPanel({
       ) : null}
 
       {booked && trackingNumber ? (
-        <a
-          href={`/api/etiketter?ordrar=${orderNumber}`}
-          target="_blank"
-          rel="noreferrer"
-          className={buttonClass("secondary", "md", "w-fit")}
-        >
-          <Printer className="size-3.5" /> Skriv ut etikett
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={`/api/etiketter?ordrar=${orderNumber}`}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonClass("secondary", "md", "w-fit")}
+          >
+            <Printer className="size-3.5" /> Skriv ut etikett
+          </a>
+          <a
+            href={`/api/etiketter?ordrar=${orderNumber}&jul=1`}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonClass("secondary", "md", "w-fit")}
+          >
+            <Printer className="size-3.5" /> Skriv ut med julhälsning
+          </a>
+        </div>
       ) : null}
 
       {!done && canShip && !trackingNumber ? (

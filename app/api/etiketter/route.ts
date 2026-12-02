@@ -3,6 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { fetchLabels } from "@/lib/postnord";
+import { makeChristmasLabels } from "@/lib/christmas-labels";
 
 // PostNord-etiketter som en PDF för en eller flera bokade ordrar: /api/etiketter?ordrar=1016,1017
 // Etiketten sparas vid bokningen; saknas den hämtas den från PostNord.
@@ -10,41 +11,42 @@ export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return new NextResponse("Inte inloggad", { status: 401 });
 
-  const numbers = (new URL(req.url).searchParams.get("ordrar") ?? "")
+  const params = new URL(req.url).searchParams;
+  const christmas = params.get("jul") === "1";
+  const numbers = (params.get("ordrar") ?? "")
     .split(",")
     .map((n) => parseInt(n.replace(/\D/g, ""), 10))
     .filter((n) => Number.isInteger(n) && n > 0);
   if (numbers.length === 0) return new NextResponse("Inga ordrar valda", { status: 400 });
 
-  const rows = await sql<{ id: string; order_number: number; tracking_number: string }[]>`
-    select id, order_number, tracking_number from orders
+  const rows = await sql<{ id: string; order_number: number; tracking_number: string; recipient: string | null }[]>`
+    select id, order_number, tracking_number,
+      case when source = 'shopify' then coalesce(nullif(btrim(ship_name), ''), contact_name) end as recipient
+    from orders
     where order_number in ${sql(numbers)} and postnord_booked_at is not null and tracking_number is not null
     order by order_number`;
   if (rows.length === 0) return new NextResponse("Ordrarna är inte bokade hos PostNord", { status: 404 });
 
-  let stored = new Map<string, Buffer>();
   try {
-    const saved = await sql<{ order_id: string; pdf: Buffer }[]>`
-      select order_id, pdf from postnord_labels where order_id in ${sql(rows.map((r) => r.id))}`;
-    stored = new Map(saved.map((s) => [s.order_id, s.pdf]));
-  } catch {
-    // Tabellen finns inte än (0007 inte körd) – hämta allt från PostNord
-  }
-
-  try {
-    const pdfs: Buffer[] = [];
-    const missing = rows.filter((r) => !stored.has(r.id));
-    for (const r of rows) {
-      const pdf = stored.get(r.id);
-      if (pdf) pdfs.push(pdf);
+    let out: Uint8Array;
+    if (christmas) {
+      // Hämta varje kolli separat så att hälsningen följer rätt fraktsedel.
+      const labels = [];
+      for (let start = 0; start < rows.length; start += 5) {
+        const batch = await Promise.all(rows.slice(start, start + 5).map(async (row) => ({
+          pdf: await fetchLabels([row.tracking_number], "small"),
+          recipient: row.recipient,
+        })));
+        labels.push(...batch);
+      }
+      out = await makeChristmasLabels(labels);
+    } else {
+      out = await standardLabels(rows);
     }
-    if (missing.length) pdfs.push(await fetchLabels(missing.map((r) => r.tracking_number)));
-
-    const out = pdfs.length === 1 ? pdfs[0] : await mergePdfs(pdfs);
     return new NextResponse(new Uint8Array(out), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="etiketter-${numbers.join("-").slice(0, 60)}.pdf"`,
+        "Content-Disposition": `inline; filename="${christmas ? "juletiketter" : "etiketter"}-${numbers.join("-").slice(0, 60)}.pdf"`,
         "Cache-Control": "no-store",
       },
     });
@@ -54,6 +56,27 @@ export async function GET(req: Request) {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
+}
+
+async function standardLabels(rows: { id: string; tracking_number: string }[]) {
+  let stored = new Map<string, Buffer>();
+  try {
+    const saved = await sql<{ order_id: string; pdf: Buffer }[]>`
+      select order_id, pdf from postnord_labels where order_id in ${sql(rows.map((r) => r.id))}`;
+    stored = new Map(saved.map((s) => [s.order_id, s.pdf]));
+  } catch {
+    // Tabellen finns inte än (0007 inte körd) – hämta allt från PostNord
+  }
+
+  const pdfs: Buffer[] = [];
+  const missing = rows.filter((r) => !stored.has(r.id));
+  for (const r of rows) {
+    const pdf = stored.get(r.id);
+    if (pdf) pdfs.push(pdf);
+  }
+  if (missing.length) pdfs.push(await fetchLabels(missing.map((r) => r.tracking_number)));
+
+  return pdfs.length === 1 ? pdfs[0] : mergePdfs(pdfs);
 }
 
 async function mergePdfs(pdfs: Buffer[]) {

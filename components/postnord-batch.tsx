@@ -80,6 +80,11 @@ export function PostnordBatch({
               <Printer className="size-3.5" /> Dagens etiketter ({bookedToday.length})
             </a>
           ) : null}
+          {bookedToday.length ? (
+            <a href={`${labelLink(bookedToday)}&jul=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+              <Printer className="size-3.5" /> Dagens juletiketter ({bookedToday.length})
+            </a>
+          ) : null}
           {readyIds.length ? (
             <Button
               variant="secondary"
@@ -105,6 +110,9 @@ export function PostnordBatch({
               <span className="text-ink">{justBooked.length} bokade.</span>
               <a href={labelLink(justBooked)} target="_blank" rel="noreferrer" className={buttonClass("primary", "sm")}>
                 <Printer className="size-3.5" /> Skriv ut etiketterna
+              </a>
+              <a href={`${labelLink(justBooked)}&jul=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
+                <Printer className="size-3.5" /> Skriv ut med julhälsning
               </a>
             </div>
           ) : null}

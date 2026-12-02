@@ -110,6 +110,8 @@ export function BulkBar() {
   const printable = chosen.filter((i) => i.labelReady);
   const totalQty = chosen.reduce((sum, i) => sum + i.qty, 0);
 
+  const labelLink = `/api/etiketter?ordrar=${printable.map((item) => item.orderNumber).join(",")}`;
+
   const run = () =>
     start(async () => {
       const res = await markOrdersShipped(chosen.map((c) => c.id));
@@ -131,10 +133,15 @@ export function BulkBar() {
         <span className="text-ink">
           {selected.size} {selected.size === 1 ? "order vald" : "ordrar valda"}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {printable.length > 0 ? (
-            <a href={`/api/etiketter?ordrar=${printable.map((i) => i.orderNumber).join(",")}`} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
+            <a href={labelLink} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
               Skriv ut etiketter ({printable.length})
+            </a>
+          ) : null}
+          {printable.length > 0 ? (
+            <a href={`${labelLink}&jul=1`} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
+              Skriv ut med julhälsning
             </a>
           ) : null}
           {chosen.length > printable.length ? <span className="text-[12px] text-muted">{chosen.length - printable.length} saknar bokad frakt</span> : null}
