@@ -40,7 +40,7 @@ export function PostnordBatch({
       return next;
     });
 
-  const book = () =>
+  const book = (smallLabel = false) =>
     start(async () => {
       const bookingDetails: Record<string, ShippingDetails> = {};
       for (const row of rows.filter((r) => selected.has(r.id))) {
@@ -51,7 +51,7 @@ export function PostnordBatch({
         }
         bookingDetails[row.id] = parsed.data;
       }
-      const res = await bookWithPostnord([...selected], bookingDetails);
+      const res = await bookWithPostnord([...selected], bookingDetails, smallLabel);
       setResult(res);
       setSelected(new Set());
       if (res.booked.length) toast({ kind: "ok", text: `${res.booked.length} bokade hos PostNord` });
@@ -95,9 +95,14 @@ export function PostnordBatch({
             </Button>
           ) : null}
           {rows.length ? (
-            <Button variant="primary" onClick={book} disabled={pending || selected.size === 0 || Boolean(bookingBlocked)}>
+            <Button variant="primary" onClick={() => book()} disabled={pending || selected.size === 0 || Boolean(bookingBlocked)}>
               <Truck className="size-3.5" />
               {pending ? "Bokar…" : `Boka ${selected.size} st`}
+            </Button>
+          ) : null}
+          {rows.length ? (
+            <Button variant="secondary" onClick={() => book(true)} disabled={pending || selected.size === 0 || Boolean(bookingBlocked)}>
+              <Truck className="size-3.5" /> Boka med liten etikett
             </Button>
           ) : null}
         </div>

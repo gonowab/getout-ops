@@ -186,7 +186,7 @@ function faultText(r: { message?: string; compositeFault?: { faults?: Fault[] } 
  * Bokar en försändelse hos PostNord och returnerar kolli-ID (spårningsnumret) och etiketten.
  * Med test: true görs en testbokning (testIndicator), som fungerar innan bokning slagits på.
  */
-export async function bookShipment(o: BookingOrder, opts: { test?: boolean } = {}): Promise<BookingResult> {
+export async function bookShipment(o: BookingOrder, opts: { test?: boolean; labelType?: "small" } = {}): Promise<BookingResult> {
   const test = opts.test === true;
   if (test) {
     const problem = postnordConfigProblem();
@@ -210,7 +210,8 @@ export async function bookShipment(o: BookingOrder, opts: { test?: boolean } = {
   // Etiketten skapas också, men vi hämtar den separat när den ska skrivas ut
   const url = new URL("/rest/shipment/v3/edi/labels/pdf", BASE);
   url.searchParams.set("apikey", process.env.POSTNORD_API_KEY!);
-  url.searchParams.set("paperSize", paperSize());
+  url.searchParams.set("paperSize", opts.labelType ? "LABEL" : paperSize());
+  if (opts.labelType) url.searchParams.set("labelType", opts.labelType);
   // PostNord sparar etiketten så att den kan hämtas igen med kolli-ID:t (annars "id not found")
   url.searchParams.set("storeLabel", "true");
 

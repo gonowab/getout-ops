@@ -3,7 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { fetchLabels } from "@/lib/postnord";
-import { makeChristmasLabels } from "@/lib/christmas-labels";
+import { isSmallPostNordLabel, makeChristmasLabels } from "@/lib/christmas-labels";
 
 // PostNord-etiketter som en PDF för en eller flera bokade ordrar: /api/etiketter?ordrar=1016,1017
 // Etiketten sparas vid bokningen; saknas den hämtas den från PostNord.
@@ -31,12 +31,25 @@ export async function GET(req: Request) {
     let out: Uint8Array;
     if (christmas) {
       // Hämta varje kolli separat så att hälsningen följer rätt fraktsedel.
+      const saved = await storedLabels(rows);
       const labels = [];
       for (let start = 0; start < rows.length; start += 5) {
-        const batch = await Promise.all(rows.slice(start, start + 5).map(async (row) => ({
-          pdf: await fetchLabels([row.tracking_number], "small"),
-          recipient: row.recipient,
-        })));
+        const batch = await Promise.all(rows.slice(start, start + 5).map(async (row) => {
+          const original = saved.get(row.id);
+          if (original && await isSmallPostNordLabel(original)) return { pdf: original, recipient: row.recipient };
+          try {
+            const small = await fetchLabels([row.tracking_number], "small");
+            if (await isSmallPostNordLabel(small)) return { pdf: small, recipient: row.recipient };
+          } catch {
+            // Äldre kollin kan sakna den lilla etiketten hos PostNord.
+          }
+          if (original) return { pdf: original, recipient: row.recipient };
+          try {
+            return { pdf: await fetchLabels([row.tracking_number]), recipient: row.recipient };
+          } catch {
+            throw new Error(`GO-${row.order_number}: ingen fraktsedel kunde hämtas hos PostNord.`);
+          }
+        }));
         labels.push(...batch);
       }
       out = await makeChristmasLabels(labels);
@@ -58,7 +71,7 @@ export async function GET(req: Request) {
   }
 }
 
-async function standardLabels(rows: { id: string; tracking_number: string }[]) {
+async function storedLabels(rows: { id: string }[]) {
   let stored = new Map<string, Buffer>();
   try {
     const saved = await sql<{ order_id: string; pdf: Buffer }[]>`
@@ -68,6 +81,11 @@ async function standardLabels(rows: { id: string; tracking_number: string }[]) {
     // Tabellen finns inte än (0007 inte körd) – hämta allt från PostNord
   }
 
+  return stored;
+}
+
+async function standardLabels(rows: { id: string; tracking_number: string }[]) {
+  const stored = await storedLabels(rows);
   const pdfs: Buffer[] = [];
   const missing = rows.filter((r) => !stored.has(r.id));
   for (const r of rows) {

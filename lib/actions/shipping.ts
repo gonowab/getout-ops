@@ -148,6 +148,7 @@ export type BookResult = {
 export async function bookWithPostnord(
   orderIds: string[],
   details: Record<string, ShippingDetails> = {},
+  smallLabel = false,
 ): Promise<BookResult> {
   const user = await requireUser();
   const ids = z.array(z.string().uuid()).min(1, "Välj minst en order").max(50).parse(orderIds);
@@ -176,7 +177,7 @@ export async function bookWithPostnord(
         email: custom ? custom.email || null : o.contact_email,
         phone: custom ? custom.phone || null : o.contact_phone,
         weightGrams: o.weight_grams,
-      });
+      }, smallLabel === true ? { labelType: "small" } : {});
 
       // Spara bokningen direkt, så att den aldrig görs två gånger
       await sql`update orders set tracking_number = ${booking.trackingNumber}, postnord_booked_at = now(),
