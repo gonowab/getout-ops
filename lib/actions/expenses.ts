@@ -30,8 +30,8 @@ export async function submitExpense(form: FormData) {
   try {
     saved = await sql.begin(async (tx) => {
       const [created] = await tx<{ expense_number: string }[]>`
-        insert into public.expenses (id, person, reason, amount_ore, submitted_by)
-        values (${id}, ${person}, ${reason}, ${amount}, ${user.id})
+        insert into public.expenses (id, person, reason, amount_ore, receipt, submitted_by)
+        values (${id}, ${person}, ${reason}, ${amount}, ${Buffer.from(receipt.bytes)}, ${user.id})
         on conflict (id) do nothing returning expense_number`;
       if (created) {
         await tx`insert into public.expense_receipts ${tx({
