@@ -62,7 +62,7 @@ export async function removeShopifyVariant(variantId: string): Promise<ActionRes
 }
 
 /** Hämtar senaste uppgifterna för valda Shopify-ordrar och synkar dem till orderflödet. */
-export async function syncShopifyOrders(orderIds: string[]): Promise<ActionResult> {
+export async function syncShopifyOrders(orderIds: string[]): Promise<ActionResult & { synced?: number }> {
   try {
     await requireUser();
     const ids = [...new Set(z.array(z.string().uuid()).min(1).max(25).parse(orderIds))];
@@ -94,9 +94,9 @@ export async function syncShopifyOrders(orderIds: string[]): Promise<ActionResul
     const synced = results.length - failed.length;
     if (failed.length) {
       const details = failed.map(({ row, error }) => `GO-${row.order_number}: ${error}`).join("; ");
-      return { ok: false, error: `Synkade ${synced} av ${results.length}. Kunde inte synka: ${details}` };
+      return { ok: false, error: `Synkade ${synced} av ${results.length}. Kunde inte synka: ${details}`, synced };
     }
-    return { ok: true, message: `${synced} ${synced === 1 ? "order synkad" : "ordrar synkade"} från Shopify` };
+    return { ok: true, message: `${synced} ${synced === 1 ? "order synkad" : "ordrar synkade"} från Shopify`, synced };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

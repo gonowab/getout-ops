@@ -105,6 +105,7 @@ export function BulkBar() {
   const { items, selected, clear } = useBulk();
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
 
   if (selected.size === 0) return null;
 
@@ -128,16 +129,31 @@ export function BulkBar() {
 
   const syncSelected = () =>
     start(async () => {
-      const res = await syncShopifyOrders(shopifyOrders.map((order) => order.id));
-      if (!res.ok) {
-        toast({ kind: "error", text: res.error });
+      setSyncProgress({ done: 0, total: shopifyOrders.length });
+      let synced = 0;
+      const errors: string[] = [];
+      try {
+        for (let offset = 0; offset < shopifyOrders.length; offset += 25) {
+          const batch = shopifyOrders.slice(offset, offset + 25);
+          const res = await syncShopifyOrders(batch.map((order) => order.id));
+          synced += res.synced ?? (res.ok ? batch.length : 0);
+          if (!res.ok && res.error) errors.push(res.error);
+          setSyncProgress({ done: Math.min(offset + batch.length, shopifyOrders.length), total: shopifyOrders.length });
+        }
+        if (errors.length) {
+          const detail = errors.slice(0, 3).join(" ");
+          const extra = errors.length > 3 ? ` Ytterligare ${errors.length - 3} batcher misslyckades.` : "";
+          toast({ kind: "error", text: `Synkade ${synced} av ${shopifyOrders.length}. ${detail}${extra}` });
+        } else {
+          toast({ kind: "ok", text: `${synced} ${synced === 1 ? "order synkad" : "ordrar synkade"} från Shopify` });
+        }
+      } catch (error) {
+        toast({ kind: "error", text: error instanceof Error ? error.message : "Synkningen avbröts" });
+      } finally {
+        setSyncProgress(null);
         clear();
         router.refresh();
-        return;
       }
-      toast({ kind: "ok", text: res.message ?? "Shopify-ordrarna synkades" });
-      clear();
-      router.refresh();
     });
 
   return (
@@ -153,11 +169,10 @@ export function BulkBar() {
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {shopifyOrders.length > 0 ? (
-            <Button variant="secondary" size="sm" onClick={syncSelected} disabled={pending || shopifyOrders.length > 25}>
-              {pending ? "Synkar…" : `Synka från Shopify (${shopifyOrders.length})`}
+            <Button variant="secondary" size="sm" onClick={syncSelected} disabled={pending}>
+              {syncProgress ? `Synkar ${syncProgress.done}/${syncProgress.total}…` : `Synka från Shopify (${shopifyOrders.length})`}
             </Button>
           ) : null}
-          {shopifyOrders.length > 25 ? <span className="text-[12px] text-muted">Välj högst 25 Shopify-ordrar åt gången.</span> : null}
           {printable.length > 0 ? (
             <a href={labelLink} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
               Skriv ut etiketter ({printable.length})

@@ -137,7 +137,6 @@ export async function fetchShopifyOrder(shopifyOrderId: string): Promise<Shopify
       cancelledAt: string | null;
       displayFinancialStatus: string | null;
       displayFulfillmentStatus: string | null;
-      customer: { id: string; email: string | null; phone: string | null; firstName: string | null; lastName: string | null } | null;
       shippingAddress: ShopifyGraphqlAddress | null;
       billingAddress: ShopifyGraphqlAddress | null;
       fulfillments: { createdAt: string; trackingInfo: { number: string | null }[] }[];
@@ -146,7 +145,6 @@ export async function fetchShopifyOrder(shopifyOrderId: string): Promise<Shopify
     `query GetOrderForSync($id: ID!) {
       order(id: $id) {
         name email phone processedAt cancelledAt displayFinancialStatus displayFulfillmentStatus
-        customer { id email phone firstName lastName }
         shippingAddress { name firstName lastName company address1 address2 city zip countryCode phone }
         billingAddress { name firstName lastName company address1 address2 city zip countryCode phone }
         fulfillments { createdAt trackingInfo { number } }
@@ -167,13 +165,6 @@ export async function fetchShopifyOrder(shopifyOrderId: string): Promise<Shopify
     cancelled_at: order.cancelledAt,
     financial_status: order.displayFinancialStatus?.toLowerCase() ?? null,
     fulfillment_status: order.displayFulfillmentStatus === "FULFILLED" ? "fulfilled" : null,
-    customer: order.customer ? {
-      id: order.customer.id.split("/").at(-1) ?? order.customer.id,
-      email: order.customer.email,
-      phone: order.customer.phone,
-      first_name: order.customer.firstName,
-      last_name: order.customer.lastName,
-    } : null,
     shipping_address: toShopifyAddress(order.shippingAddress),
     billing_address: toShopifyAddress(order.billingAddress),
     fulfillments: order.fulfillments.map((fulfillment) => ({
