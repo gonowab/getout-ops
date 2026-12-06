@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { fetchShopifyOrder } from "@/lib/shopify-admin";
+import { processShopifyOrder } from "@/lib/shopify";
 import type { ActionResult } from "@/lib/types";
 
 /** Flytta webbshoppens variant i en region mellan gammal och ny ask */
@@ -57,4 +59,50 @@ export async function removeShopifyVariant(variantId: string): Promise<ActionRes
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Hämtar senaste uppgifterna för valda Shopify-ordrar och synkar dem till orderflödet. */
+export async function syncShopifyOrders(orderIds: string[]): Promise<ActionResult> {
+  try {
+    await requireUser();
+    const ids = [...new Set(z.array(z.string().uuid()).min(1).max(25).parse(orderIds))];
+    const rows = await sql<{ id: string; shopify_order_id: string | null; order_number: number }[]>`
+      select id, shopify_order_id, order_number from orders
+      where id in ${sql(ids)} and source = 'shopify'`;
+    if (rows.length !== ids.length || rows.some((row) => !row.shopify_order_id)) {
+      throw new Error("Ett eller flera val är inte Shopify-ordrar. Ladda om orderlistan och försök igen.");
+    }
+
+    const results = await Promise.all(rows.map(async (row) => {
+      try {
+        const latest = await fetchShopifyOrder(row.shopify_order_id!);
+        await processShopifyOrder("orders/updated", latest, null);
+        return { row, error: null as string | null };
+      } catch (error) {
+        return {
+          row,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }));
+
+    revalidatePath("/ordrar", "page");
+    for (const row of rows) revalidatePath(`/ordrar/${row.order_number}`, "page");
+    revalidatePath("/", "layout");
+
+    const failed = results.filter((result) => result.error);
+    const synced = results.length - failed.length;
+    if (failed.length) {
+      const details = failed.map(({ row, error }) => `GO-${row.order_number}: ${error}`).join("; ");
+      return { ok: false, error: `Synkade ${synced} av ${results.length}. Kunde inte synka: ${details}` };
+    }
+    return { ok: true, message: `${synced} ${synced === 1 ? "order synkad" : "ordrar synkade"} från Shopify` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Hämtar senaste uppgifterna för en Shopify-order från orderns detaljsida. */
+export async function syncShopifyOrder(orderId: string): Promise<ActionResult> {
+  return syncShopifyOrders([orderId]);
 }

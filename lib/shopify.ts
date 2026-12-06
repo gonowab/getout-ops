@@ -177,6 +177,36 @@ async function updateExisting(
   const changes: string[] = [];
   const state = shopifyState(order);
 
+  // Shopify är källan för kundens kontakt- och leveransuppgifter på webbshoppsordrar.
+  // En uppdaterad adress ska slå igenom även om den redan hunnit sparas i appen.
+  const ship = order.shipping_address ?? order.billing_address ?? {};
+  const contactName = personName(order);
+  const email = clean(order.customer?.email) ?? clean(order.contact_email) ?? clean(order.email);
+  const phone = clean(order.customer?.phone) ?? clean(order.phone) ?? clean(order.shipping_address?.phone);
+  const address = [clean(ship.address1), clean(ship.address2)].filter(Boolean).join(", ") || null;
+  const [current] = await tx<{
+    contact_name: string | null; contact_email: string | null; contact_phone: string | null;
+    ship_name: string | null; ship_address: string | null; ship_postal_code: string | null;
+    ship_city: string | null; ship_country: string;
+  }[]>`select contact_name, contact_email, contact_phone, ship_name, ship_address, ship_postal_code, ship_city, ship_country
+      from orders where id = ${existing.id}`;
+  const contactChanged = current.contact_name !== contactName || current.contact_email !== email || current.contact_phone !== phone;
+  const addressChanged = current.ship_name !== (clean(ship.name) ?? contactName)
+    || current.ship_address !== address || current.ship_postal_code !== clean(ship.zip)
+    || current.ship_city !== clean(ship.city) || current.ship_country !== (clean(ship.country_code) ?? "SE");
+  if (contactChanged || addressChanged) {
+    await tx`update orders set
+        contact_name = ${contactName}, contact_email = ${email}, contact_phone = ${phone},
+        ship_name = ${clean(ship.name) ?? contactName}, ship_address = ${address},
+        ship_postal_code = ${clean(ship.zip)}, ship_city = ${clean(ship.city)},
+        ship_country = ${clean(ship.country_code) ?? "SE"}
+      where id = ${existing.id}`;
+    if (addressChanged) changes.push("leveransadress");
+    if (contactChanged) changes.push("kontaktuppgifter");
+    await tx`insert into order_events (order_id, kind, note)
+      values (${existing.id}, 'andrad', ${`Uppgifter synkroniserade från Shopify${addressChanged ? ": leveransadress" : ""}${contactChanged ? ", kontaktuppgifter" : ""}`})`;
+  }
+
   // Vikten fylls i om den saknas (ordrar importerade innan vikten sparades)
   const weight = weightFromShopify(order);
   if (weight) await tx`update orders set weight_grams = ${weight} where id = ${existing.id} and weight_grams is null`;

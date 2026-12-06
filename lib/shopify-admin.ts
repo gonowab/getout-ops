@@ -1,4 +1,5 @@
 import "server-only";
+import type { ShopifyOrder } from "@/lib/shopify";
 
 /*
  * GetOut Operations → Shopify
@@ -123,6 +124,93 @@ export async function getShopifyGiftWrapChoices(shopifyOrderId: string): Promise
 
 export const postnordTrackingUrl = (trackingNumber: string) =>
   `https://tracking.postnord.com/se/?id=${encodeURIComponent(trackingNumber)}`;
+
+/** Hämtar en orders aktuella kund-, leverans- och statusuppgifter direkt från Shopify. */
+export async function fetchShopifyOrder(shopifyOrderId: string): Promise<ShopifyOrder> {
+  const id = shopifyOrderId.startsWith("gid://") ? shopifyOrderId : `gid://shopify/Order/${shopifyOrderId}`;
+  const data = await gql<{
+    order: {
+      name: string;
+      email: string | null;
+      phone: string | null;
+      processedAt: string | null;
+      cancelledAt: string | null;
+      displayFinancialStatus: string | null;
+      displayFulfillmentStatus: string | null;
+      customer: { id: string; email: string | null; phone: string | null; firstName: string | null; lastName: string | null } | null;
+      shippingAddress: ShopifyGraphqlAddress | null;
+      billingAddress: ShopifyGraphqlAddress | null;
+      fulfillments: { nodes: { createdAt: string; trackingInfo: { number: string | null }[] }[] };
+    } | null;
+  }>(
+    `query GetOrderForSync($id: ID!) {
+      order(id: $id) {
+        name email phone processedAt cancelledAt displayFinancialStatus displayFulfillmentStatus
+        customer { id email phone firstName lastName }
+        shippingAddress { name firstName lastName company address1 address2 city zip countryCode phone }
+        billingAddress { name firstName lastName company address1 address2 city zip countryCode phone }
+        fulfillments(first: 10) { nodes { createdAt trackingInfo { number } } }
+      }
+    }`,
+    { id },
+  );
+  if (!data.order) throw new Error("Ordern finns inte i Shopify");
+  const order = data.order;
+  return {
+    // Behåll Shopifys numeriska ID-format som redan används i orders.shopify_order_id.
+    id: shopifyOrderId.replace(/^gid:\/\/shopify\/Order\//, ""),
+    name: order.name,
+    email: order.email,
+    contact_email: order.email,
+    phone: order.phone,
+    processed_at: order.processedAt,
+    cancelled_at: order.cancelledAt,
+    financial_status: order.displayFinancialStatus?.toLowerCase() ?? null,
+    fulfillment_status: order.displayFulfillmentStatus === "FULFILLED" ? "fulfilled" : null,
+    customer: order.customer ? {
+      id: order.customer.id.split("/").at(-1) ?? order.customer.id,
+      email: order.customer.email,
+      phone: order.customer.phone,
+      first_name: order.customer.firstName,
+      last_name: order.customer.lastName,
+    } : null,
+    shipping_address: toShopifyAddress(order.shippingAddress),
+    billing_address: toShopifyAddress(order.billingAddress),
+    fulfillments: order.fulfillments.nodes.map((fulfillment) => ({
+      created_at: fulfillment.createdAt,
+      tracking_number: fulfillment.trackingInfo.find((tracking) => tracking.number)?.number ?? null,
+    })),
+  };
+}
+
+type ShopifyGraphqlAddress = {
+  name: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  company: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  zip: string | null;
+  countryCode: string | null;
+  phone: string | null;
+};
+
+function toShopifyAddress(address: ShopifyGraphqlAddress | null) {
+  if (!address) return null;
+  return {
+    name: address.name,
+    first_name: address.firstName,
+    last_name: address.lastName,
+    company: address.company,
+    address1: address.address1,
+    address2: address.address2,
+    city: address.city,
+    zip: address.zip,
+    country_code: address.countryCode,
+    phone: address.phone,
+  };
+}
 
 type FulfillmentOrders = {
   order: {

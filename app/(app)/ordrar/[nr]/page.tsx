@@ -8,6 +8,7 @@ import { InvoiceBadge, StatusBadge } from "@/components/badges";
 import { CommentBox, EditOrderButton, InvoicePanel, StatusControl } from "@/components/order-actions";
 import { defaultShippingDetails } from "@/lib/shipping-details";
 import { ShippingPanel } from "@/components/shipping-panel";
+import { ShopifySyncButton } from "@/components/shopify-sync-button";
 import { postnordBookingStatus } from "@/lib/postnord";
 import { getOrderByNumber, getProducts } from "@/lib/queries";
 import { dateTime, num, relativeDays, shortDate } from "@/lib/format";
@@ -67,7 +68,10 @@ export default async function OrderPage(props: PageProps<"/ordrar/[nr]">) {
             {shortDate(o.order_date)}
           </p>
         </div>
-        <EditOrderButton payload={{ order: o, lines }} />
+        <div className="flex flex-wrap items-center gap-2">
+          {isShopify && o.shopify_order_id ? <ShopifySyncButton orderId={o.id} /> : null}
+          <EditOrderButton payload={{ order: o, lines }} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_320px]">
