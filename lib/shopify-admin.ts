@@ -140,7 +140,7 @@ export async function fetchShopifyOrder(shopifyOrderId: string): Promise<Shopify
       customer: { id: string; email: string | null; phone: string | null; firstName: string | null; lastName: string | null } | null;
       shippingAddress: ShopifyGraphqlAddress | null;
       billingAddress: ShopifyGraphqlAddress | null;
-      fulfillments: { nodes: { createdAt: string; trackingInfo: { number: string | null }[] }[] };
+      fulfillments: { createdAt: string; trackingInfo: { number: string | null }[] }[];
     } | null;
   }>(
     `query GetOrderForSync($id: ID!) {
@@ -149,7 +149,7 @@ export async function fetchShopifyOrder(shopifyOrderId: string): Promise<Shopify
         customer { id email phone firstName lastName }
         shippingAddress { name firstName lastName company address1 address2 city zip countryCode phone }
         billingAddress { name firstName lastName company address1 address2 city zip countryCode phone }
-        fulfillments(first: 10) { nodes { createdAt trackingInfo { number } } }
+        fulfillments { createdAt trackingInfo { number } }
       }
     }`,
     { id },
@@ -176,7 +176,7 @@ export async function fetchShopifyOrder(shopifyOrderId: string): Promise<Shopify
     } : null,
     shipping_address: toShopifyAddress(order.shippingAddress),
     billing_address: toShopifyAddress(order.billingAddress),
-    fulfillments: order.fulfillments.nodes.map((fulfillment) => ({
+    fulfillments: order.fulfillments.map((fulfillment) => ({
       created_at: fulfillment.createdAt,
       tracking_number: fulfillment.trackingInfo.find((tracking) => tracking.number)?.number ?? null,
     })),
