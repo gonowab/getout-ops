@@ -6,11 +6,12 @@ import { Button, buttonClass, cn } from "@/components/ui";
 import { Modal } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { markOrdersShipped } from "@/lib/actions/orders";
+import { syncShopifyOrders } from "@/lib/actions/shopify";
 import { orderRef, SHIPPED_STATUSES } from "@/lib/labels";
 import { num } from "@/lib/format";
 import type { OrderStatus } from "@/lib/types";
 
-export type BulkItem = { id: string; orderNumber: number; status: OrderStatus; qty: number; labelReady?: boolean };
+export type BulkItem = { id: string; orderNumber: number; status: OrderStatus; qty: number; labelReady?: boolean; source: string };
 
 type Ctx = {
   items: Map<string, BulkItem>;
@@ -30,6 +31,7 @@ function useBulk() {
 
 /** Bara ordrar som ännu inte är skickade (eller makulerade) kan markeras som skickade */
 const canMark = (status: OrderStatus) => status !== "makulerad" && !SHIPPED_STATUSES.includes(status);
+const canSelect = (item: BulkItem) => canMark(item.status) || item.source === "shopify";
 
 /** Håller reda på vilka ordrar som är valda i listan */
 export function BulkProvider({ items, children }: { items: BulkItem[]; children: ReactNode }) {
@@ -37,7 +39,7 @@ export function BulkProvider({ items, children }: { items: BulkItem[]; children:
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
   // Rensa val som inte längre finns i listan, t.ex. efter att ordrar har markerats som skickade
-  const valid = useMemo(() => new Set([...selected].filter((id) => byId.has(id) && canMark(byId.get(id)!.status))), [
+  const valid = useMemo(() => new Set([...selected].filter((id) => byId.has(id) && canSelect(byId.get(id)!))), [
     selected,
     byId,
   ]);
@@ -52,7 +54,7 @@ export function BulkProvider({ items, children }: { items: BulkItem[]; children:
         else next.add(id);
         return next;
       }),
-    setAll: (on) => setSelected(on ? new Set(items.filter((i) => canMark(i.status)).map((i) => i.id)) : new Set()),
+    setAll: (on) => setSelected(on ? new Set(items.filter(canSelect).map((i) => i.id)) : new Set()),
     clear: () => setSelected(new Set()),
   };
 
@@ -71,7 +73,7 @@ export function RowCheckbox({ id }: { id: string }) {
       className={boxClass}
       aria-label={`Välj ${orderRef(item.orderNumber)}`}
       checked={selected.has(id)}
-      disabled={!canMark(item.status)}
+      disabled={!canSelect(item)}
       onChange={() => toggle(id)}
     />
   );
@@ -79,7 +81,7 @@ export function RowCheckbox({ id }: { id: string }) {
 
 export function HeaderCheckbox() {
   const { items, selected, setAll } = useBulk();
-  const eligible = [...items.values()].filter((i) => canMark(i.status)).length;
+  const eligible = [...items.values()].filter(canSelect).length;
   const all = eligible > 0 && selected.size === eligible;
   return (
     <input
@@ -107,18 +109,34 @@ export function BulkBar() {
   if (selected.size === 0) return null;
 
   const chosen = [...selected].map((id) => items.get(id)!).filter(Boolean);
+  const markable = chosen.filter((i) => canMark(i.status));
+  const shopifyOrders = chosen.filter((i) => i.source === "shopify");
   const printable = chosen.filter((i) => i.labelReady);
-  const totalQty = chosen.reduce((sum, i) => sum + i.qty, 0);
+  const totalQty = markable.reduce((sum, i) => sum + i.qty, 0);
 
   const labelLink = `/api/etiketter?ordrar=${printable.map((item) => item.orderNumber).join(",")}`;
 
   const run = () =>
     start(async () => {
-      const res = await markOrdersShipped(chosen.map((c) => c.id));
+      const res = await markOrdersShipped(markable.map((c) => c.id));
       setConfirm(false);
       clear();
       if (res.shipped) toast({ kind: "ok", text: `${res.shipped} ordrar markerade som skickade` });
       for (const s of res.skipped) toast({ kind: "error", text: `${orderRef(s.orderNumber)}: ${s.reason}` });
+      router.refresh();
+    });
+
+  const syncSelected = () =>
+    start(async () => {
+      const res = await syncShopifyOrders(shopifyOrders.map((order) => order.id));
+      if (!res.ok) {
+        toast({ kind: "error", text: res.error });
+        clear();
+        router.refresh();
+        return;
+      }
+      toast({ kind: "ok", text: res.message ?? "Shopify-ordrarna synkades" });
+      clear();
       router.refresh();
     });
 
@@ -134,6 +152,12 @@ export function BulkBar() {
           {selected.size} {selected.size === 1 ? "order vald" : "ordrar valda"}
         </span>
         <div className="flex flex-wrap items-center gap-2">
+          {shopifyOrders.length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={syncSelected} disabled={pending || shopifyOrders.length > 25}>
+              {pending ? "Synkar…" : `Synka från Shopify (${shopifyOrders.length})`}
+            </Button>
+          ) : null}
+          {shopifyOrders.length > 25 ? <span className="text-[12px] text-muted">Välj högst 25 Shopify-ordrar åt gången.</span> : null}
           {printable.length > 0 ? (
             <a href={labelLink} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
               Skriv ut etiketter ({printable.length})
@@ -148,16 +172,18 @@ export function BulkBar() {
           <Button variant="ghost" size="sm" onClick={clear} disabled={pending}>
             Avmarkera
           </Button>
-          <Button variant="primary" size="sm" onClick={() => setConfirm(true)} disabled={pending}>
-            Markera som skickade
-          </Button>
+          {markable.length > 0 ? (
+            <Button variant="primary" size="sm" onClick={() => setConfirm(true)} disabled={pending}>
+              Markera som skickade
+            </Button>
+          ) : null}
         </div>
       </div>
 
       <Modal
         open={confirm}
         onOpenChange={setConfirm}
-        title={`Markera ${selected.size} ${selected.size === 1 ? "order" : "ordrar"} som skickade?`}
+        title={`Markera ${markable.length} ${markable.length === 1 ? "order" : "ordrar"} som skickade?`}
         description={`${num(totalQty)} artiklar dras från lagret.`}
         footer={
           <>

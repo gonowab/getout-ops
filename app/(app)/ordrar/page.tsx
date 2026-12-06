@@ -200,7 +200,7 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
           ) : (
             <BulkProvider
               key={`${view}:${source}:${q}:${group}`}
-              items={orders.map((o) => ({ id: o.id, orderNumber: o.order_number, status: o.status, qty: o.total_qty, labelReady: Boolean(o.postnord_booked_at && o.tracking_number) }))}
+              items={orders.map((o) => ({ id: o.id, orderNumber: o.order_number, status: o.status, qty: o.total_qty, labelReady: Boolean(o.postnord_booked_at && o.tracking_number), source: o.source }))}
             >
               <BulkBar />
               <OrderTable
