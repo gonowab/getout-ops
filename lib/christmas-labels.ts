@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { breakTextIntoLines, PDFDocument, StandardFonts } from "pdf-lib";
 
-type ChristmasLabel = { pdf: Uint8Array; recipient: string | null };
+type ChristmasLabel = { pdf: Uint8Array; recipient: string | null; packLines?: string[] };
 
 const mm = (value: number) => value * 72 / 25.4;
 
@@ -25,11 +25,12 @@ export async function makeChristmasLabels(labels: ChristmasLabel[]) {
   const art = await output.embedPng(await readFile(join(process.cwd(), "lib/label-assets/julmotiv.png")));
   const compactLogo = await output.embedPng(await readFile(join(process.cwd(), "lib/label-assets/jullogga.png")));
   const title = await output.embedFont(StandardFonts.TimesRomanBoldItalic);
+  const packBold = await output.embedFont(StandardFonts.HelveticaBold);
   const body = await output.embedFont(StandardFonts.Helvetica);
   const allowedNameCharacters = new Set(title.getCharacterSet());
   const width = mm(105);
 
-  for (const { pdf, recipient } of labels) {
+  for (const { pdf, recipient, packLines = [] } of labels) {
     const source = await PDFDocument.load(pdf);
     const format = labelFormat(source);
     if (!format) throw new Error("PostNords fraktsedel har ett format som inte passar julutskriften. Använd vanlig utskrift.");
@@ -49,6 +50,24 @@ export async function makeChristmasLabels(labels: ChristmasLabel[]) {
       page.drawImage(art, { x: 0, y: mm(103), width, height: mm(67) });
     } else {
       page.drawImage(compactLogo, { x: mm(7), y: mm(166), width: mm(24), height: mm(24) * compactLogo.height / compactLogo.width });
+    }
+
+    let packY = 212;
+    pack: for (const [index, text] of packLines.entries()) {
+      const font = index === 0 ? packBold : body;
+      const size = index === 0 ? 7.5 : 7;
+      const supported = new Set(font.getCharacterSet());
+      const printable = Array.from(text.replace(/\s+/g, " "), (char) =>
+        supported.has(char.codePointAt(0)!) ? char : "?").join("");
+      const lines = breakTextIntoLines(printable, [" "], mm(93), (line) => font.widthOfTextAtSize(line, size));
+      for (const line of lines) {
+        if (packY < 185) {
+          page.drawText("Se ordern för resterande packinnehåll.", { x: mm(6), y: mm(packY), font: body, size: 7 });
+          break pack;
+        }
+        page.drawText(line, { x: mm(6), y: mm(packY), font, size });
+        packY -= 3.1;
+      }
     }
 
     const firstName = recipient?.trim().normalize("NFC").split(/\s+/)[0] ?? "";

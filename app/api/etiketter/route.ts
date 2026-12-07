@@ -3,6 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { fetchLabels } from "@/lib/postnord";
+import { GIFT_BAG_SKU, getShopifyGiftWrapChoices } from "@/lib/shopify-admin";
 import { isSmallPostNordLabel, makeChristmasLabels } from "@/lib/christmas-labels";
 
 // PostNord-etiketter som en PDF för en eller flera bokade ordrar: /api/etiketter?ordrar=1016,1017
@@ -19,8 +20,8 @@ export async function GET(req: Request) {
     .filter((n) => Number.isInteger(n) && n > 0);
   if (numbers.length === 0) return new NextResponse("Inga ordrar valda", { status: 400 });
 
-  const rows = await sql<{ id: string; order_number: number; tracking_number: string; recipient: string | null }[]>`
-    select id, order_number, tracking_number,
+  const rows = await sql<{ id: string; order_number: number; tracking_number: string; recipient: string | null; shopify_order_id: string | null }[]>`
+    select id, order_number, tracking_number, shopify_order_id,
       case when source = 'shopify' then coalesce(nullif(btrim(ship_name), ''), contact_name) end as recipient
     from orders
     where order_number in ${sql(numbers)} and postnord_booked_at is not null and tracking_number is not null
@@ -31,21 +32,54 @@ export async function GET(req: Request) {
     let out: Uint8Array;
     if (christmas) {
       // Hämta varje kolli separat så att hälsningen följer rätt fraktsedel.
-      const saved = await storedLabels(rows);
+      const [saved, items] = await Promise.all([
+        storedLabels(rows),
+        sql<{ order_id: string; sku: string; region: string; edition: string | null; quantity: number }[]>`
+          select l.order_id, p.sku, p.region, p.edition, l.quantity
+          from order_lines l join products p on p.id = l.product_id
+          where l.order_id in ${sql(rows.map((r) => r.id))}
+          order by p.sort_order, p.id`,
+      ]);
+      const itemsByOrder = new Map<string, typeof items>();
+      for (const item of items) {
+        const orderItems = itemsByOrder.get(item.order_id) ?? [];
+        orderItems.push(item);
+        itemsByOrder.set(item.order_id, orderItems);
+      }
       const labels = [];
       for (let start = 0; start < rows.length; start += 5) {
         const batch = await Promise.all(rows.slice(start, start + 5).map(async (row) => {
+          const orderItems = itemsByOrder.get(row.id) ?? [];
+          const decks = new Map<string, number>();
+          let bagCount = 0;
+          for (const item of orderItems) {
+            if (item.sku === GIFT_BAG_SKU) bagCount += item.quantity;
+            else if (item.edition !== null) decks.set(item.region, (decks.get(item.region) ?? 0) + item.quantity);
+          }
+          const choices = bagCount > 0 && row.shopify_order_id
+            ? await getShopifyGiftWrapChoices(row.shopify_order_id)
+            : null;
+          const packLines = [[...decks].map(([region, quantity]) => `${quantity} × ${region}`).join(" + ")];
+          if (bagCount > 0) {
+            const selected = choices?.filter(({ deck }) => deck !== null) ?? [];
+            const assigned = selected.reduce((total, { quantity }) => total + quantity, 0);
+            const details = selected.map(({ deck, quantity }) => `${quantity} × ${deck}`);
+            if (assigned < bagCount) details.push(`${bagCount - assigned} utan angivet val`);
+            if (assigned > bagCount) details.push("kontrollera antal i ordern");
+            packLines.push(`Presentpåsar (${bagCount}): ${details.join(" + ")}`);
+          }
+          const extra = { recipient: row.recipient, packLines: packLines.filter(Boolean) };
           const original = saved.get(row.id);
-          if (original && await isSmallPostNordLabel(original)) return { pdf: original, recipient: row.recipient };
+          if (original && await isSmallPostNordLabel(original)) return { pdf: original, ...extra };
           try {
             const small = await fetchLabels([row.tracking_number], "small");
-            if (await isSmallPostNordLabel(small)) return { pdf: small, recipient: row.recipient };
+            if (await isSmallPostNordLabel(small)) return { pdf: small, ...extra };
           } catch {
             // Äldre kollin kan sakna den lilla etiketten hos PostNord.
           }
-          if (original) return { pdf: original, recipient: row.recipient };
+          if (original) return { pdf: original, ...extra };
           try {
-            return { pdf: await fetchLabels([row.tracking_number]), recipient: row.recipient };
+            return { pdf: await fetchLabels([row.tracking_number]), ...extra };
           } catch {
             throw new Error(`GO-${row.order_number}: ingen fraktsedel kunde hämtas hos PostNord.`);
           }
