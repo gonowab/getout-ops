@@ -54,12 +54,15 @@ export async function GET(req: Request) {
           let bagCount = 0;
           for (const item of orderItems) {
             if (item.sku === GIFT_BAG_SKU) bagCount += item.quantity;
-            else if (item.edition !== null) decks.set(item.region, (decks.get(item.region) ?? 0) + item.quantity);
+            else if (item.edition !== null) {
+              const label = item.edition === "gammal" ? `${item.region} (G)` : item.region;
+              decks.set(label, (decks.get(label) ?? 0) + item.quantity);
+            }
           }
           const choices = bagCount > 0 && row.shopify_order_id
             ? await getShopifyGiftWrapChoices(row.shopify_order_id)
             : null;
-          const packLines = [[...decks].map(([region, quantity]) => `${quantity} × ${region}`).join(" + ")];
+          const packLines = [[...decks].map(([label, quantity]) => `${quantity} × ${label}`).join(" + ")];
           if (bagCount > 0) {
             const selected = choices?.filter(({ deck }) => deck !== null) ?? [];
             const assigned = selected.reduce((total, { quantity }) => total + quantity, 0);
