@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Printer, Truck } from "lucide-react";
 import { Button, buttonClass, cn } from "@/components/ui";
@@ -24,7 +24,10 @@ export function PostnordBatch({
 }) {
   const router = useRouter();
   const { toast } = useToast();
-  const [pending, start] = useTransition();
+  const running = useRef(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const pending = progress !== null;
+  const [interruption, setInterruption] = useState("");
   // Inget är ikryssat från början: varje bokning är en riktig, betald försändelse
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const readyIds = rows.filter((r) => r.ready).map((r) => r.id);
@@ -40,10 +43,14 @@ export function PostnordBatch({
       return next;
     });
 
-  const book = (smallLabel = false) =>
-    start(async () => {
+  const book = async (smallLabel = false) => {
+    if (running.current || bookingBlocked) return;
+    const queue = rows.filter((r) => r.ready && selected.has(r.id)).sort((a, b) => a.orderNumber - b.orderNumber);
+    if (!queue.length) return;
+    running.current = true;
+    try {
       const bookingDetails: Record<string, ShippingDetails> = {};
-      for (const row of rows.filter((r) => selected.has(r.id))) {
+      for (const row of queue) {
         const parsed = shippingDetailsSchema.safeParse(details[row.id] ?? row.shippingDetails);
         if (!parsed.success) {
           toast({ kind: "error", text: `${orderRef(row.orderNumber)}: ${parsed.error.issues[0].message}` });
@@ -51,18 +58,46 @@ export function PostnordBatch({
         }
         bookingDetails[row.id] = parsed.data;
       }
-      const res = await bookWithPostnord([...selected], bookingDetails, smallLabel);
-      setResult(res);
+      setResult(null);
+      setInterruption("");
+      setProgress({ done: 0, total: queue.length });
+      const combined: BookResult = { ok: true, booked: [], failed: [] };
+      // Korta anrop under serverns gräns på 50. Gör aldrig automatiska omförsök vid oklart svar.
+      const size = 10;
+      for (let i = 0; i < queue.length; i += size) {
+        const group = queue.slice(i, i + size);
+        const ids = group.map((r) => r.id);
+        const fields = Object.fromEntries(ids.map((id) => [id, bookingDetails[id]]));
+        try {
+          const res = await bookWithPostnord(ids, fields, smallLabel);
+          combined.booked.push(...res.booked);
+          combined.failed.push(...res.failed);
+          combined.ok &&= res.ok;
+          const reported = new Set([...res.booked, ...res.failed].map((r) => r.orderNumber));
+          if (group.some((r) => !reported.has(r.orderNumber))) throw new Error("Ofullständigt svar");
+        } catch {
+          const refs = group.map((r) => orderRef(r.orderNumber)).join(", ");
+          setInterruption(`Bokningen avbröts. Kontrollera dessa ordrar hos PostNord innan du försöker igen: ${refs}. Antal kvar som inte påbörjats: ${queue.length - i - group.length}.`);
+          combined.ok = false;
+          break;
+        }
+        setProgress({ done: i + group.length, total: queue.length });
+      }
+      setResult(combined);
       setSelected(new Set());
-      if (res.booked.length) toast({ kind: "ok", text: `${res.booked.length} bokade hos PostNord` });
-      if (res.failed.length) toast({ kind: "error", text: `${res.failed.length} gick inte att boka` });
+      if (combined.booked.length) toast({ kind: "ok", text: `${combined.booked.length} bokade hos PostNord` });
+      if (combined.failed.length) toast({ kind: "error", text: `${combined.failed.length} ordrar behöver kontrolleras` });
       router.refresh();
-    });
+    } finally {
+      running.current = false;
+      setProgress(null);
+    }
+  };
 
   const labelLink = (numbers: number[]) => `/api/etiketter?ordrar=${numbers.join(",")}`;
   const justBooked = result?.booked.map((b) => b.orderNumber) ?? [];
 
-  if (rows.length === 0 && bookedToday.length === 0 && !result) return null;
+  if (rows.length === 0 && bookedToday.length === 0 && !result && !pending) return null;
 
   return (
     <section className="mb-6 rounded-xl border border-line p-4">
@@ -108,6 +143,13 @@ export function PostnordBatch({
         </div>
       </div>
 
+      {progress && (
+        <div role="status" className="mb-3 text-[13px]">
+          PostNord har behandlat {progress.done} av {progress.total} ordrar. Håll sidan öppen tills bokningen är klar.
+          <progress className="mt-1 block w-full" value={progress.done} max={progress.total} />
+        </div>
+      )}
+      {interruption && <p role="alert" className="mb-3 text-[13px] text-danger">{interruption}</p>}
       {result && (justBooked.length || result.failed.length) ? (
         <div className="mb-3 flex flex-col gap-2 rounded-lg bg-canvas p-3 text-[13px]">
           {justBooked.length ? (
