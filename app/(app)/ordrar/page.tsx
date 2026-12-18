@@ -1,6 +1,6 @@
 import { defaultShippingDetails } from "@/lib/shipping-details";
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Square, SquareCheck } from "lucide-react";
 import { EmptyState, Input, PageHeader, cn } from "@/components/ui";
 import { OrderSummary } from "@/components/order-summary";
 import { OrderTable } from "@/components/order-table";
@@ -9,7 +9,7 @@ import { NewOrderButton } from "./new-order-button";
 import { PostnordBatch } from "@/components/postnord-batch";
 import { postnordBookingStatus } from "@/lib/postnord";
 import { getOrderLinesFor, getOrders, getProducts, getOrderSummary, type OrderFilter } from "@/lib/queries";
-import { GIFT_BAG_SKU, getShopifyGiftWrapChoices, type GiftWrapChoices } from "@/lib/shopify-admin";
+import { GIFT_BAG_SKU, getExpressOrders, getShopifyGiftWrapChoices, type GiftWrapChoices } from "@/lib/shopify-admin";
 import { sql } from "@/lib/db";
 
 export const metadata = { title: "Ordrar" };
@@ -34,11 +34,13 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
   const sp = await props.searchParams;
   const viewParam = typeof sp.vy === "string" ? sp.vy : "hantera";
   const view = (VIEWS.find((v) => v.value === viewParam)?.value ?? "hantera") as OrderFilter["view"];
+  const canFilterShipping = view === "packa" || view === "hantera";
+  const express = canFilterShipping && sp.frakt === "express";
   const source = typeof sp.kanal === "string" ? sp.kanal : "";
   const group = typeof sp.grupp === "string" ? sp.grupp : "";
   const q = typeof sp.q === "string" ? sp.q : "";
 
-  const [allOrders, products, summary, [counts]] = await Promise.all([
+  const [viewOrders, products, summary, [counts]] = await Promise.all([
     getOrders({ view, source: source || undefined, q: q || undefined, all: true }),
     getProducts(),
     view === "packa" || view === "skickade" ? getOrderSummary(view) : Promise.resolve(null),
@@ -52,6 +54,20 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
         count(*)::int as alla
       from orders_overview`,
   ]);
+  let allOrders = viewOrders;
+  let shippingWarning = "";
+  if (express) {
+    const ids = viewOrders.flatMap((o) => o.shopify_order_id ? [o.shopify_order_id] : []);
+    try {
+      const { matches, incomplete } = await getExpressOrders(ids);
+      allOrders = viewOrders.filter((o) => o.shopify_order_id && matches.has(o.shopify_order_id));
+      if (incomplete) shippingWarning = "Fraktsätt saknas för vissa Shopify-ordrar. Bara bekräftade expressval visas.";
+    } catch (error) {
+      console.error("Kunde inte hämta fraktsätt från Shopify", error);
+      allOrders = [];
+      shippingWarning = "Kunde inte hämta fraktsätt från Shopify. Ladda om sidan för att försöka igen.";
+    }
+  }
   const lines = await getOrderLinesFor(allOrders.map((o) => o.id));
   const byProduct = new Map(products.map((p) => [p.id, p]));
   const groups = new Map<string, { label: string; count: number }>();
@@ -117,7 +133,7 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
 
   const href = (patch: Record<string, string>) => {
     const p = new URLSearchParams();
-    const next = { vy: view ?? "hantera", kanal: source, q, grupp: group, ...patch };
+    const next = { vy: view ?? "hantera", kanal: source, q, grupp: group, frakt: express ? "express" : "", ...patch };
     for (const [k, v] of Object.entries(next)) if (v && !(k === "vy" && v === "hantera")) p.set(k, v);
     const s = p.toString();
     return s ? `/ordrar?${s}` : "/ordrar";
@@ -132,7 +148,7 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
           {VIEWS.map((v) => (
             <Link
               key={v.value}
-              href={href({ vy: v.value })}
+              href={href({ vy: v.value, frakt: express && (v.value === "packa" || v.value === "hantera") ? "express" : "" })}
               className={cn(
                 "whitespace-nowrap border-b-2 pb-2.5 pt-1",
                 view === v.value ? "border-ink font-medium text-ink" : "border-transparent text-muted hover:text-ink",
@@ -162,6 +178,7 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
         <form className="relative w-full sm:w-72">
           {view !== "hantera" ? <input type="hidden" name="vy" value={view} /> : null}
           {source ? <input type="hidden" name="kanal" value={source} /> : null}
+          {express ? <input type="hidden" name="frakt" value="express" /> : null}
           {group ? <input type="hidden" name="grupp" value={group} /> : null}
           <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-subtle" />
           <Input name="q" defaultValue={q} placeholder="Sök kund, ordernummer, faktura" className="pl-8" />
@@ -170,6 +187,18 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
 
       <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="rounded-xl border border-line bg-surface p-3">
+          {canFilterShipping ? (
+            <div className="mb-3 border-b border-line pb-3">
+              <Link
+                href={href({ frakt: express ? "" : "express", grupp: "" })}
+                aria-current={express ? "true" : undefined}
+                className={cn("flex items-center gap-2 rounded-md px-2 py-2 text-[13px]", express ? "bg-hover font-medium text-ink" : "text-muted hover:bg-canvas hover:text-ink")}
+              >
+                {express ? <SquareCheck className="size-4" /> : <Square className="size-4" />}
+                Endast expressfrakt
+              </Link>
+            </div>
+          ) : null}
           <h2 className="text-[14px] font-semibold">Orderinnehåll</h2>
           <p className="mb-3 mt-1 text-[12px] text-muted">Grupper med exakt samma artiklar och antal.</p>
           <nav aria-label="Filtrera efter orderinnehåll" className="flex max-h-[65vh] flex-col gap-1 overflow-y-auto text-[13px]">
@@ -184,10 +213,17 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
         <div className={cn("min-w-0", summary && "grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_260px]")}>
         <div className="min-w-0">
           {view === "packa" ? (
-            <PostnordBatch key={`${source}:${q}:${group}`} rows={toBook} bookedToday={bookedToday} bookingBlocked={postnordBookingStatus()} />
+            <PostnordBatch key={`${source}:${q}:${group}:${express}`} rows={toBook} bookedToday={bookedToday} bookingBlocked={postnordBookingStatus()} />
           ) : null}
 
-          {orders.length === 0 ? (
+          {shippingWarning ? <p role="alert" className="mb-3 text-sm text-ink">{shippingWarning}</p> : null}
+          {orders.length === 0 && express ? (
+            shippingWarning ? null : (
+              <EmptyState title="Inga expressordrar matchar urvalet">
+                <Link className="underline" href={href({ frakt: "", grupp: "" })}>Visa alla fraktsätt</Link>
+              </EmptyState>
+            )
+          ) : orders.length === 0 ? (
             <EmptyState title={q ? `Inga ordrar matchar ”${q}”` : "Inget här just nu"}>
               {q ? (
                 "Prova ett annat sökord eller vyn Alla."
@@ -199,7 +235,7 @@ export default async function OrdrarPage(props: PageProps<"/ordrar">) {
             </EmptyState>
           ) : (
             <BulkProvider
-              key={`${view}:${source}:${q}:${group}`}
+              key={`${view}:${source}:${q}:${group}:${express}`}
               items={orders.map((o) => ({ id: o.id, orderNumber: o.order_number, status: o.status, qty: o.total_qty, labelReady: Boolean(o.postnord_booked_at && o.tracking_number), source: o.source }))}
             >
               <BulkBar />

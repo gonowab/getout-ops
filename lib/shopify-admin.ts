@@ -68,6 +68,53 @@ async function gql<T>(query: string, variables: Record<string, unknown>, signal?
   return json.data as T;
 }
 
+type ShippingOrder = {
+  id: string;
+  shippingLines: {
+    nodes: { title: string; code: string | null }[];
+    pageInfo: { hasNextPage: boolean };
+  };
+};
+
+export async function getExpressOrders(orderIds: string[]) {
+  const byGid = new Map(orderIds.map((id) => [id.startsWith("gid://") ? id : `gid://shopify/Order/${id}`, id]));
+  const ids = [...byGid.keys()];
+  const matches = new Set<string>();
+  let incomplete = false;
+  const signal = AbortSignal.timeout(15000);
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const { nodes } = await gql<{ nodes: (ShippingOrder | null)[] }>(
+      `query ExpressOrders($ids: [ID!]!) {
+        nodes(ids: $ids) {
+          ... on Order {
+            id
+            shippingLines(first: 5, includeRemovals: false) {
+              nodes { title code }
+              pageInfo { hasNextPage }
+            }
+          }
+        }
+      }`,
+      { ids: batch },
+      signal,
+    );
+    for (const order of nodes) {
+      if (!order) {
+        incomplete = true;
+        continue;
+      }
+      const { nodes: lines, pageInfo } = order.shippingLines;
+      if (lines.some(({ title, code }) => /express/i.test(title) || /express/i.test(code ?? ""))) {
+        matches.add(byGid.get(order.id)!);
+      } else if (pageInfo.hasNextPage) {
+        incomplete = true;
+      }
+    }
+  }
+  return { matches, incomplete };
+}
+
 export const GIFT_BAG_SKU = "GO-PRESENTPASE";
 export const GIFT_WRAP_LABEL = "Kortlek att slå in";
 export type GiftWrapChoices = { deck: string | null; quantity: number }[];
